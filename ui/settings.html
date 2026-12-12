@@ -16,7 +16,7 @@
   body { display: flex; }
 
   /* sidebar */
-  nav { width: 208px; flex: none; padding: 46px 10px 14px; box-sizing: border-box; background: var(--side);
+  nav { width: 208px; flex: none; padding: 46px 10px 14px; box-sizing: border-box; background: var(--side); overflow-y: auto;
     box-shadow: inset -.5px 0 0 var(--line); display: flex; flex-direction: column; gap: 2px; }
   .me { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
   .me img { width: 38px; height: 38px; }
@@ -159,6 +159,7 @@
   <button data-s="brain"><i class="ni" style="background:#d97757"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg></i>Intelligence</button>
   <button data-s="screen"><i class="ni" style="background:#bf5af2"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg></i>Screen &amp; Windows</button>
   <button data-s="memory"><i class="ni" style="background:#ff9f0a"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></svg></i>Memory</button>
+  <button data-s="agent-skills"><i class="ni" style="background:#5856d6"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.2L20 10l-5.8 1.8L12 17l-2.2-5.2L4 10l5.8-1.8zM18.5 15l1.2 2.8 2.3.7-2.3.7-1.2 2.8-1.2-2.8-2.3-.7 2.3-.7z"/></svg></i>Skills</button>
   <button data-s="integrations"><i class="ni" style="background:#bf5af2"><svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg></i>Integrations</button>
   <button data-s="usage"><i class="ni" style="background:#30d158"><svg viewBox="0 0 24 24"><path d="M5 19V11M12 19V5M19 19v-6"/></svg></i>Usage</button>
   <button data-s="apps"><i class="ni" style="background:#ff453a"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg></i>Apps</button>
@@ -278,7 +279,19 @@
     <div class="group" id="rules"></div>
     <p class="lede" style="margin:8px 4px 0;font-size:11.5px">Say “remember…” or “from now on…”, or add one here. Only rules that match what you ask are sent, so more rules don’t cost more.</p>
     <h3>Saved commands and procedures</h3>
-    <div class="group" id="skills"></div>
+    <div class="group" id="learnedskills"></div>
+  </section>
+
+  <section id="agent-skills">
+    <h1>Skills</h1>
+    <p class="lede">Add Agent Skills from GitHub or local Markdown/ZIP files. Enabled skills guide Atticus on matching requests; imported files are kept on this PC.</p>
+    <div class="group" id="agentskilllist"></div>
+    <h3>Add a skill</h3>
+    <div class="group">
+      <div class="row"><div class="t"><b>GitHub link</b><span>Paste a link to a skill, a repository/folder containing SKILL.md, or a ZIP archive.</span></div><input class="field" id="skillurl" style="flex:1" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false"><button class="btn blue" id="skilladdurl">Add</button></div>
+      <div class="row"><div class="t"><b>Local skill file</b><span>Choose a SKILL.md file or a ZIP archive containing one.</span></div><input id="skillfile" type="file" accept=".md,.zip,text/markdown,application/zip" hidden><button class="btn" id="skillchoose">Choose File…</button><span id="skillfilename" class="field" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">No file selected</span><button class="btn blue" id="skilladdfile" disabled>Add</button></div>
+      <div class="row"><div class="t"><span id="skillstatus" role="status">Skills are user-provided instructions. They cannot change Atticus safety checks or approval rules.</span></div></div>
+    </div>
   </section>
 
   <section id="integrations">
@@ -375,6 +388,272 @@
   const $ = id => document.getElementById(id);
   const post = m => window.webkit?.messageHandlers.st.postMessage(m);
   let P = {};
+  const skillEsc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const storedAgentSkills = () => {
+    try {
+      const value = P.agentSkills;
+      const rows = Array.isArray(value) ? value : JSON.parse(value || '[]');
+      return Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object') : [];
+    } catch { return []; }
+  };
+  function saveAgentSkills(rows) {
+    const value = JSON.stringify(rows);
+    P.agentSkills = value;
+    post({ do: 'set', k: 'agentSkills', v: value });
+    paintAgentSkills(rows);
+  }
+  function paintAgentSkills(rows) {
+    $('agentskilllist').innerHTML = rows.length ? rows.map((skill, i) =>
+      `<div class="row rule"><div class="t"><b>${skillEsc(skill.name)}</b></div><label class="sw"><input type="checkbox" data-agent-skill="${i}" ${skill.enabled ? 'checked' : ''} aria-label="Enable ${skillEsc(skill.name)}"></label><button class="x" data-remove-agent-skill="${i}" aria-label="Remove ${skillEsc(skill.name)}">×</button></div>`
+    ).join('') : '<div class="empty">No skills added yet.</div>';
+    document.querySelectorAll('[data-agent-skill]').forEach(input => input.onchange = () => {
+      const next = storedAgentSkills();
+      next[+input.dataset.agentSkill].enabled = input.checked;
+      saveAgentSkills(next);
+    });
+    document.querySelectorAll('[data-remove-agent-skill]').forEach(button => button.onclick = () => {
+      const next = storedAgentSkills(), removed = next[+button.dataset.removeAgentSkill];
+      if (!removed || !confirm(`Remove the “${removed.name}” skill?`)) return;
+      next.splice(+button.dataset.removeAgentSkill, 1);
+      saveAgentSkills(next);
+      $('skillstatus').textContent = `Removed ${removed.name}.`;
+    });
+  }
+  function parseAgentSkill(text) {
+    text = String(text || '').replace(/^\uFEFF/, '');
+    if (text.length > 30000) throw new Error('SKILL.md must be 30,000 characters or fewer.');
+    const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    if (!match) throw new Error('This file needs SKILL.md frontmatter with name and description.');
+    const fields = {};
+    let active = '';
+    for (const line of match[1].split(/\r?\n/)) {
+      const field = line.match(/^(name|description):\s*(.*)$/);
+      if (field) {
+        active = field[1];
+        fields[active] = field[2].replace(/^(['"])(.*)\1$/, '$2').trim();
+      } else if (active === 'description' && /^\s+/.test(line)) {
+        fields.description += ' ' + line.trim();
+      } else active = '';
+    }
+    const name = fields.name || '', description = fields.description || '';
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64)
+      throw new Error('Skill name must use lowercase letters, numbers, and hyphens (up to 64 characters).');
+    if (!description)
+      throw new Error('SKILL.md must include a description in its frontmatter.');
+    return { name, description, content: text };
+  }
+  const MAX_SKILL_ARCHIVE_BYTES = 8 * 1024 * 1024;
+  const MAX_SKILL_RESOURCE_FILES = 120;
+  const MAX_SKILL_RESOURCE_CHARS = 1000000;
+  const SKILL_RESOURCE_EXTENSIONS = new Set(['.md', '.txt', '.py', '.ps1', '.sh', '.js', '.ts', '.json', '.yaml', '.yml', '.toml', '.xml', '.csv']);
+  function safeSkillPath(path) {
+    const normalized = String(path || '').replace(/\\/g, '/');
+    const parts = normalized.split('/');
+    const unsafe = parts.some(part => !part || part === '.' || part === '..' || /[<>:"|?*\x00]/.test(part)
+      || /[ .]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
+    return normalized && !normalized.startsWith('/') && !unsafe && normalized.length <= 240 ? normalized : '';
+  }
+  async function responseBytes(url, signal, limit) {
+    const response = await fetch(url, { signal, credentials: 'omit' });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}. Check the link and repository access.`);
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > limit) throw new Error('The skill file or archive is too large to import.');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > limit) throw new Error('The skill file or archive is too large to import.');
+    return bytes;
+  }
+  function decodeSkillText(bytes) {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+  async function skillArchiveEntries(bytes) {
+    if (bytes.length > MAX_SKILL_ARCHIVE_BYTES) throw new Error('ZIP archives must be 8 MB or smaller.');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const searchStart = Math.max(0, bytes.length - 65557);
+    let end = -1;
+    for (let i = bytes.length - 22; i >= searchStart; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    }
+    if (end < 0) throw new Error('This is not a valid ZIP archive.');
+    const count = view.getUint16(end + 10, true);
+    const directorySize = view.getUint32(end + 12, true);
+    const directoryOffset = view.getUint32(end + 16, true);
+    if (count > 4096 || directoryOffset + directorySize > bytes.length)
+      throw new Error('This ZIP archive has an invalid or unsupported directory.');
+    const entries = [];
+    let offset = directoryOffset;
+    for (let i = 0; i < count; i++) {
+      if (offset + 46 > directoryOffset + directorySize || view.getUint32(offset, true) !== 0x02014b50)
+        throw new Error('This ZIP archive has an invalid directory entry.');
+      const flags = view.getUint16(offset + 8, true);
+      const method = view.getUint16(offset + 10, true);
+      const compressedSize = view.getUint32(offset + 20, true);
+      const uncompressedSize = view.getUint32(offset + 24, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const entryEnd = offset + 46 + nameLength + extraLength + commentLength;
+      if (entryEnd > bytes.length) throw new Error('This ZIP archive has a truncated directory.');
+      const rawName = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+      const name = safeSkillPath(rawName);
+      if (name && !name.endsWith('/') && !(flags & 1) && (method === 0 || method === 8))
+        entries.push({ name, flags, method, compressedSize, uncompressedSize, localOffset });
+      offset = entryEnd;
+    }
+    const skills = entries.filter(entry => entry.name.toLowerCase().endsWith('/skill.md') || entry.name.toLowerCase() === 'skill.md');
+    if (!skills.length) throw new Error('No SKILL.md was found in the ZIP archive.');
+    if (skills.length > 24) throw new Error('This ZIP archive has more than 24 skills. Import a smaller archive.');
+    const readEntry = async entry => {
+      if (entry.uncompressedSize > MAX_SKILL_RESOURCE_CHARS || entry.localOffset + 30 > bytes.length)
+        throw new Error(`${entry.name} is too large or damaged.`);
+      const local = entry.localOffset;
+      if (view.getUint32(local, true) !== 0x04034b50) throw new Error(`${entry.name} has an invalid ZIP header.`);
+      const dataOffset = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const dataEnd = dataOffset + entry.compressedSize;
+      if (dataEnd > bytes.length) throw new Error(`${entry.name} is truncated.`);
+      let data = bytes.subarray(dataOffset, dataEnd);
+      if (entry.method === 8) {
+        if (typeof DecompressionStream === 'undefined') throw new Error('ZIP decompression is unavailable in this app.');
+        try {
+          const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+          data = new Uint8Array(await new Response(stream).arrayBuffer());
+        } catch { throw new Error(`Could not safely decompress ${entry.name}.`); }
+      }
+      if (data.length !== entry.uncompressedSize) throw new Error(`${entry.name} failed ZIP size validation.`);
+      return decodeSkillText(data);
+    };
+    const documents = [];
+    let extracted = 0;
+    for (const skillEntry of skills) {
+      const slash = skillEntry.name.lastIndexOf('/');
+      const prefix = slash < 0 ? '' : skillEntry.name.slice(0, slash + 1);
+      const resourceEntries = prefix ? entries.filter(entry => entry.name.startsWith(prefix)
+        && entry.name !== skillEntry.name
+        && SKILL_RESOURCE_EXTENSIONS.has(entry.name.slice(entry.name.lastIndexOf('.')).toLowerCase())) : [];
+      if (resourceEntries.length > MAX_SKILL_RESOURCE_FILES)
+        throw new Error(`${skillEntry.name} has too many supporting files to import.`);
+      const resources = [];
+      for (const entry of resourceEntries) {
+        if (entry.uncompressedSize > MAX_SKILL_RESOURCE_CHARS - extracted) continue;
+        try {
+          const content = await readEntry(entry);
+          extracted += content.length;
+          resources.push({ path: entry.name.slice(prefix.length), content });
+        } catch (error) {
+          if (/too large|truncated|invalid ZIP|failed ZIP/.test(error.message)) throw error;
+        }
+      }
+      const content = await readEntry(skillEntry);
+      documents.push({ content, resources });
+    }
+    return documents;
+  }
+  function githubInfo(value) {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password)
+      throw new Error('Use a secure HTTPS GitHub link.');
+    const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    if (url.hostname === 'raw.githubusercontent.com' && parts.length >= 4)
+      return { kind: 'raw', url, parts };
+    if (url.hostname !== 'github.com' || parts.length < 2)
+      throw new Error('Use a github.com repository, folder, ZIP, or SKILL.md link.');
+    const [owner, repoWithSuffix] = parts;
+    const repo = repoWithSuffix.replace(/\.git$/i, '');
+    if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo))
+      throw new Error('That GitHub repository link is not valid.');
+    if (parts.length >= 4 && ['blob', 'tree'].includes(parts[2]))
+      return { kind: parts[2], owner, repo, ref: parts[3], path: parts.slice(4), url };
+    if (parts.length === 2) return { kind: 'repo', owner, repo, ref: 'HEAD', path: [], url };
+    throw new Error('Use a GitHub repository link or a link to a skill file/folder.');
+  }
+  function rawGithubUrl(info, path, ref) {
+    return `https://raw.githubusercontent.com/${info.owner}/${info.repo}/${encodeURIComponent(ref || info.ref)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  async function githubTree(info, signal) {
+    let ref = info.ref || 'HEAD';
+    if (ref === 'HEAD') {
+      const metadata = await responseBytes(`https://api.github.com/repos/${encodeURIComponent(info.owner)}/${encodeURIComponent(info.repo)}`, signal, 100000);
+      let repository;
+      try { repository = JSON.parse(decodeSkillText(metadata)); }
+      catch { throw new Error('GitHub returned unreadable repository details.'); }
+      if (typeof repository.default_branch !== 'string' || !repository.default_branch)
+        throw new Error("GitHub did not report this repository's default branch.");
+      ref = repository.default_branch;
+    }
+    const encodedRef = encodeURIComponent(ref);
+    const bytes = await responseBytes(`https://api.github.com/repos/${encodeURIComponent(info.owner)}/${encodeURIComponent(info.repo)}/git/trees/${encodedRef}?recursive=1`, signal, 4 * 1024 * 1024);
+    let result;
+    try { result = JSON.parse(decodeSkillText(bytes)); }
+    catch { throw new Error('GitHub returned an unreadable repository file list.'); }
+    if (!Array.isArray(result.tree)) throw new Error('GitHub did not return a repository file list.');
+    return { paths: result.tree.filter(entry => entry && entry.type === 'blob' && typeof entry.path === 'string').map(entry => entry.path), ref };
+  }
+  async function githubSkillDocuments(info, signal) {
+    if (info.kind === 'raw') {
+      const path = info.parts.slice(3).join('/');
+      const bytes = await responseBytes(info.url.href, signal, MAX_SKILL_ARCHIVE_BYTES);
+      if (path.toLowerCase().endsWith('.zip')) return skillArchiveEntries(bytes);
+      return [{ content: decodeSkillText(bytes), resources: [] }];
+    }
+    const linkedPath = info.path.join('/');
+    if (info.kind === 'blob' && linkedPath.toLowerCase().endsWith('.zip'))
+      return skillArchiveEntries(await responseBytes(rawGithubUrl(info, linkedPath), signal, MAX_SKILL_ARCHIVE_BYTES));
+    if (info.kind === 'blob' && linkedPath.toLowerCase().endsWith('skill.md')) {
+      const content = decodeSkillText(await responseBytes(rawGithubUrl(info, linkedPath), signal, 100000));
+      return [{ content, resources: [] }];
+    }
+    const prefix = linkedPath ? linkedPath.replace(/\/+$/, '') + '/' : '';
+    const { paths, ref } = await githubTree(info, signal);
+    const withinFolder = path => !prefix || path.startsWith(prefix);
+    const skillPaths = paths.filter(path => withinFolder(path) && (path.toLowerCase().endsWith('/skill.md')
+      || path.toLowerCase() === 'skill.md'));
+    if (skillPaths.length > 24) throw new Error('This repository has more than 24 skills at that link. Use a link to one folder.');
+    if (skillPaths.length) {
+      const docs = [];
+      for (const skillPath of skillPaths) {
+        const base = skillPath.slice(0, skillPath.lastIndexOf('/') + 1);
+        const candidates = base ? paths.filter(path => path.startsWith(base) && path !== skillPath
+          && SKILL_RESOURCE_EXTENSIONS.has(path.slice(path.lastIndexOf('.')).toLowerCase())).slice(0, MAX_SKILL_RESOURCE_FILES) : [];
+        const resources = [];
+        let total = 0;
+        for (const path of candidates) {
+          const bytes = await responseBytes(rawGithubUrl(info, path, ref), signal, MAX_SKILL_RESOURCE_CHARS);
+          const content = decodeSkillText(bytes);
+          if (total + content.length > MAX_SKILL_RESOURCE_CHARS) break;
+          total += content.length;
+          resources.push({ path: path.slice(base.length), content });
+        }
+        const content = decodeSkillText(await responseBytes(rawGithubUrl(info, skillPath, ref), signal, 100000));
+        docs.push({ content, resources });
+      }
+      return docs;
+    }
+    const archives = paths.filter(path => withinFolder(path) && path.toLowerCase().endsWith('.zip'));
+    if (archives.length === 1)
+      return skillArchiveEntries(await responseBytes(rawGithubUrl(info, archives[0], ref), signal, MAX_SKILL_ARCHIVE_BYTES));
+    if (archives.length > 1) throw new Error('This repository has multiple ZIP files. Paste a direct link to the skill ZIP.');
+    throw new Error('No SKILL.md or skill ZIP was found at that GitHub link.');
+  }
+  function importAgentSkills(documents, source) {
+    if (!Array.isArray(documents) || !documents.length) throw new Error('No skill documents were found to import.');
+    const next = storedAgentSkills();
+    let added = 0;
+    for (const document of documents) {
+      const skill = parseAgentSkill(document.content);
+      const existing = next.findIndex(row => row.name.toLowerCase() === skill.name.toLowerCase());
+      if (existing < 0 && next.length >= 24) throw new Error('You can add up to 24 skills.');
+      skill.enabled = existing < 0 ? true : next[existing].enabled === true;
+      skill.source = String(source || 'Local file').slice(0, 500);
+      skill.resources = Array.isArray(document.resources) ? document.resources : [];
+      if (existing < 0) { next.push(skill); added++; } else next[existing] = skill;
+    }
+    if (next.reduce((size, row) => size + (row.content || '').length, 0) > 500000)
+      throw new Error('The total size of imported skills must stay under 500,000 characters.');
+    if (next.reduce((size, row) => size + (row.resources || []).reduce((n, file) => n + (file.content || '').length, 0), 0) > 2000000)
+      throw new Error('Supporting files for imported skills must stay under 2,000,000 characters total.');
+    saveAgentSkills(next);
+    $('skillstatus').textContent = `${added ? `${added} skill${added === 1 ? '' : 's'} added and enabled` : 'Skill updated'} successfully.`;
+  }
   const shortcutHint = () => P.input === 'type' ? 'Press to type. Return sends.' : P.talkMode === 'toggle' ? 'Press to listen. Press again to send.' : 'Hold it, talk, let go. Hover the box to type.';
   const set = (k, v) => { P[k] = v; post({ do: 'set', k, v }); paint(); };
 
@@ -470,10 +749,11 @@
     document.querySelectorAll('.x').forEach(b => b.onclick = () => post({ do: 'forget', line: s.rules[+b.dataset.i] }));
     const add = () => { const v = $('newrule').value.trim(); if (v) post({ do: 'remember', line: v }); };
     $('newrule').value = typed; $('addrule').onclick = add; $('newrule').onkeydown = e => { if (e.key === 'Enter') add(); };
-    $('skills').innerHTML = (s.skills || []).length ? s.skills.map((k, i) =>
+    $('learnedskills').innerHTML = (s.skills || []).length ? s.skills.map((k, i) =>
       `<div class="row rule"><div class="t"><b>“${esc(k.say)}”</b><span>${esc(k.reply)}</span></div><button class="x" data-u="${i}" aria-label="Forget this command or procedure">×</button></div>`).join('')
       : '<div class="empty">None yet. Ask Atticus to do something; if it works, it lands here.</div>';
     document.querySelectorAll('[data-u]').forEach(b => b.onclick = () => post({ do: 'unlearn', say: s.skills[+b.dataset.u].say }));
+    paintAgentSkills(s.agentSkills || []);
     const m = s.me || { name: '', about: '', facts: [] };
     if (document.activeElement !== $('myname')) $('myname').value = m.name;
     if (document.activeElement !== $('myabout')) $('myabout').value = m.about;
@@ -554,6 +834,39 @@
     document.querySelectorAll('#addown [data-o]').forEach(i => values[i.dataset.o] = i.type === 'checkbox' ? String(i.checked) : i.value);
     $('ownres').textContent = 'Testing…';
     post({ do: 'intCustom', values });
+  };
+  $('skillchoose').onclick = () => $('skillfile').click();
+  $('skillfile').onchange = () => {
+    const file = $('skillfile').files[0];
+    $('skillfilename').textContent = file ? file.name : 'No file selected';
+    $('skilladdfile').disabled = !file;
+  };
+  $('skilladdfile').onclick = async () => {
+    const file = $('skillfile').files[0];
+    if (!file) return;
+    $('skillstatus').textContent = 'Reading skill file…';
+    $('skilladdfile').disabled = true;
+    try {
+      const documents = file.name.toLowerCase().endsWith('.zip')
+        ? await skillArchiveEntries(new Uint8Array(await file.arrayBuffer()))
+        : [{ content: await file.text(), resources: [] }];
+      importAgentSkills(documents, file.name);
+    } catch (error) { $('skillstatus').textContent = error.message || 'Could not import that skill file.'; }
+    finally { $('skilladdfile').disabled = !$('skillfile').files[0]; }
+  };
+  $('skilladdurl').onclick = async () => {
+    const source = $('skillurl').value.trim();
+    if (!source) { $('skillstatus').textContent = 'Paste a GitHub skill link first.'; return; }
+    $('skillstatus').textContent = 'Finding and downloading skill files…';
+    $('skilladdurl').disabled = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const documents = await githubSkillDocuments(githubInfo(source), controller.signal);
+      importAgentSkills(documents, source);
+    } catch (error) {
+      $('skillstatus').textContent = error.name === 'AbortError' ? 'GitHub request timed out.' : (error.message || 'Could not download that skill.');
+    } finally { clearTimeout(timeout); $('skilladdurl').disabled = false; }
   };
   window.st = {
     nimResult(action, text) {
